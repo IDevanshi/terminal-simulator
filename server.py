@@ -1,4 +1,4 @@
-#!/bin/env python3
+#!/usr/bin/env python3
 
 import argparse
 import base64
@@ -33,7 +33,6 @@ def handshake(lsock: LineSocket, secret: str):
     lsock.send(challenge)
     expected_answer = challenge + secret
     final_expected_answer = sha256((expected_answer).encode("ascii")).hexdigest()
-    dbg("expecting reply", final_expected_answer)
     line = lsock.recv()
 
     if line != final_expected_answer:
@@ -168,6 +167,10 @@ def execute_command(lsock, cmd0):       # I added the lsock parameter so I can s
             send_err(lsock, str(e))
 
     elif cmd == "upload":
+        # Always consume the data line first, so that if we reject the command below
+        # the base64 data is not misread as the next command.
+        encoded = lsock.recv()
+
         if len(args) != 2:
             send_err(lsock, "Expected format: upload <filename>")
             return
@@ -179,11 +182,6 @@ def execute_command(lsock, cmd0):       # I added the lsock parameter so I can s
             return
 
         try:
-            encoded = lsock.recv()
-            if not encoded:
-                send_err(lsock, "No data received.")
-                return
-
             data = base64.b64decode(encoded)
 
             # If file already exists, compare contents.
@@ -207,13 +205,6 @@ def execute_command(lsock, cmd0):       # I added the lsock parameter so I can s
 
         except Exception as e:
             send_err(lsock, str(e))
-    
-    elif cmd == "clear":
-        lsock.send("\033[2J\033[H")         # I found this way of clearing a terminal from a reddit post as os.system("clear") wasn't
-                                            # working here for reasons I don't get: 
-        # https://www.reddit.com/r/C_Programming/comments/1ez0vhl/whats_the_most_efficient_way_to_clear_the_terminal/
-
-        # send_ok(lsock, ["CLI cleared."])
 
     else:
         send_err(lsock, f"Unknown command {cmd}")
@@ -228,7 +219,7 @@ def serve_client(sock, secret):
             if not cmd:
                 raise ConnectionError
             execute_command(lsock, cmd)
-    except ConnectionError:
+    except (ConnectionError, UnicodeDecodeError):
         pass
     finally:
         sock.close()
@@ -246,7 +237,6 @@ def main():
     args = parse_args()
     dbg.enabled = args.debug
     secret = get_secret()
-    dbg(f"using {secret=}")
     my_hostname = socket.gethostname()
     dbg(f"starting server on port {args.port}")
 
@@ -258,7 +248,7 @@ def main():
                     "=== listening =========================================================="
                 )
                 dbg("connect with:")
-                dbg(f"  SECRET526={secret} ./client.py {my_hostname} {args.port}")
+                dbg(f"  SECRET526=<secret> ./client.py {my_hostname} {args.port}")
                 dbg(f"  nc {my_hostname} {args.port}")
 
                 client_socket, client_addr = ss.accept()
