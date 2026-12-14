@@ -1,4 +1,4 @@
-#!/bin/env python3
+#!/usr/bin/env python3
 
 import argparse
 import base64
@@ -9,7 +9,6 @@ import shlex
 from hashlib import sha256
 from common import *
 import select
-import sys
 
 
 # parses command line arguments
@@ -49,13 +48,16 @@ def handshake(lsock, secret):
 
     print("Connected.")
 
-def read_response(lsock):
+# quiet=True suppresses printing of ERR messages (used for the sha256 pre-check
+# before an upload, where "file does not exist" on the server is expected).
+def read_response(lsock, quiet=False):
     first = lsock.recv()
 
     if not first:
         raise ConnectionError("Connection failed. Is the server dead?")
     if first.startswith("ERR "):
-        print(first[4:])
+        if not quiet:
+            print(first[4:])
         return None
     if not first.startswith("OK "):
         print("Protocol error")
@@ -91,7 +93,7 @@ def handle_command(lsock, cmd0):
         local_digest = sha256(data).hexdigest()
 
         lsock.send(f"sha256 {cmd0[len(cmd)+1:]}")
-        resp = read_response(lsock)
+        resp = read_response(lsock, quiet=True)
 
         if resp and resp[0] == local_digest:
             print("Already up to date.")
